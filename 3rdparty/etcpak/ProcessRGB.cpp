@@ -2725,10 +2725,10 @@ static inline void stuff59bits( unsigned int thumbT59W1, unsigned int thumbT59W2
 
     // The following bit abcd bit sequences should be padded with ones: 0111, 1010, 1011, 1101, 1110, 1111
     // The following logical expression checks for the presence of any of those:
-    bit = ( a & c ) | ( !a & b & c & d ) | ( a & b & !c & d );
+    bit = ( a & c ) | ( ( !a ) & b & c & d ) | ( a & b & ( !c ) & d );
     bits = 0xf * bit;
     thumbTW1 = ( thumbTW1 & ~( 0x7 << 29 ) ) | ( bits & 0x7 ) << 29;
-    thumbTW1 = ( thumbTW1 & ~( 0x1 << 26 ) ) | ( !bit & 0x1 ) << 26;
+    thumbTW1 = ( thumbTW1 & ~( 0x1 << 26 ) ) | ( ( !bit ) & 0x1 ) << 26;
 
     // Set diffbit
     thumbTW1 = ( thumbTW1 & ~0x2 ) | 0x2;
@@ -2797,7 +2797,7 @@ static inline void stuff58bits( unsigned int thumbH58W1, unsigned int thumbH58W2
 
     // Make sure that red does not overflow:
     bit = ( thumbHW1 >> 30 ) & 0x1;
-    thumbHW1 = ( thumbHW1 & ~( 0x1 << 31 ) ) | ( ( !bit & 0x1 ) << 31 );
+    thumbHW1 = ( thumbHW1 & ~( 0x1 << 31 ) ) | ( ( ( !bit ) & 0x1 ) << 31 );
 
     // Make sure that green overflows:
     a = ( thumbHW1 >> 20 ) & 0x1;
@@ -2806,10 +2806,10 @@ static inline void stuff58bits( unsigned int thumbH58W1, unsigned int thumbH58W2
     d = ( thumbHW1 >> 16 ) & 0x1;
     // The following bit abcd bit sequences should be padded with ones: 0111, 1010, 1011, 1101, 1110, 1111
     // The following logical expression checks for the presence of any of those:
-    bit = ( a & c ) | ( !a & b & c & d ) | ( a & b & !c & d );
+    bit = ( a & c ) | ( ( !a ) & b & c & d ) | ( a & b & ( !c ) & d );
     bits = 0xf * bit;
     thumbHW1 = ( thumbHW1 & ~( 0x7 << 21 ) ) | ( ( bits & 0x7 ) << 21 );
-    thumbHW1 = ( thumbHW1 & ~( 0x1 << 18 ) ) | ( ( !bit & 0x1 ) << 18 );
+    thumbHW1 = ( thumbHW1 & ~( 0x1 << 18 ) ) | ( ( ( !bit ) & 0x1 ) << 18 );
 
     // Set diffbit
     thumbHW1 = ( thumbHW1 & ~0x2 ) | 0x2;
