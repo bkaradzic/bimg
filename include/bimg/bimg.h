@@ -191,6 +191,7 @@ namespace bimg
 		{
 			Avif,  //!< AV1 Image File Format.
 			Bmp,   //!< Windows Bitmap.
+			Cube,  //!< Adobe .cube 3D LUT.
 			Dds,   //!< DirectDraw Surface.
 			Exr,   //!< OpenEXR.
 			Gif,   //!< Graphics Interchange Format.
@@ -199,6 +200,7 @@ namespace bimg
 			Jpeg,  //!< JPEG.
 			Ktx,   //!< Khronos Texture.
 			Ktx2,  //!< Khronos Texture 2.
+			Lut3dl, //!< Autodesk .3dl 3D LUT.
 			Pfm,   //!< Portable Float Map.
 			Pic,   //!< Softimage PIC.
 			Png,   //!< Portable Network Graphics.
@@ -212,6 +214,58 @@ namespace bimg
 			Count  //!< Unknown / not parsed.
 		};
 	};
+
+	/// Color primaries: where a color space's red, green, blue and white are. `Count` when the
+	/// file doesn't say.
+	struct ColorPrimaries
+	{
+		enum Enum : uint16_t
+		{
+			Bt709,     //!< BT.709, sRGB (D65).
+			Bt601Pal,  //!< BT.470 BG, BT.601 625 lines (D65).
+			Bt601Ntsc, //!< SMPTE 170M, BT.601 525 lines (D65).
+			Bt2020,    //!< BT.2020, BT.2100 (D65).
+			DciP3,     //!< SMPTE RP 431-2: P3, DCI white.
+			DisplayP3, //!< SMPTE EG 432-1: P3, D65.
+			AdobeRgb,  //!< Adobe RGB (1998) (D65).
+			ProPhoto,  //!< ROMM RGB, ProPhoto (D50).
+			AcesAp0,   //!< ACES2065-1 (ACES white).
+			AcesAp1,   //!< ACEScg (ACES white).
+
+			Count
+		};
+	};
+
+	/// Transfer function: how a color's values are encoded. `Count` when the file doesn't say.
+	struct ColorTransfer
+	{
+		enum Enum : uint16_t
+		{
+			Bt709,    //!< BT.709 (BT.601, BT.2020: the same curve).
+			Gamma22,  //!< Power, 2.2.
+			Gamma24,  //!< Power, 2.4 (BT.1886).
+			Gamma26,  //!< Power, 2.6 (DCI).
+			Gamma28,  //!< Power, 2.8.
+			Linear,   //!< Linear light.
+			Srgb,     //!< sRGB (IEC 61966-2-1).
+			Pq,       //!< SMPTE ST 2084 (HDR10).
+			Hlg,      //!< ARIB STD-B67, BT.2100 HLG.
+			AdobeRgb, //!< Power, 563/256 (Adobe RGB (1998) ).
+			ProPhoto, //!< ROMM RGB: power of 1.8 with a linear segment.
+
+			Count
+		};
+	};
+
+	/// The chromaticities of primaries bimg names: CIE xy of red, green, blue and white.
+	///
+	/// @param[out] _outChromaticities Eight floats (EXR's `chromaticities` attribute as it is).
+	/// @param[in] _primaries The primaries.
+	///
+	/// @returns False for `ColorPrimaries::Count`, or what isn't one of them:
+	///   `_outChromaticities` is BT.709's then.
+	///
+	bool getChromaticities(float* _outChromaticities, ColorPrimaries::Enum _primaries);
 
 	/// Texture info.
 	///
@@ -253,6 +307,14 @@ namespace bimg
 		bool     m_ktx2;
 		bool     m_pvr3;
 		bool     m_srgb;
+
+		/// The color space the file says its colors are in; `Count` where it doesn't.
+		/// Pixels are as the file has them: nothing is converted. Set from PNG's cICP, iCCP,
+		/// sRGB, gAMA and cHRM chunks, JPEG's and AVIF's ICC profile (`colorSpaceFromIcc`),
+		/// EXR's chromaticities (linear), KTX2's data format descriptor, AVIF's CICP; HDR and
+		/// PFM are linear.
+		ColorPrimaries::Enum m_primaries;
+		ColorTransfer::Enum  m_transfer;
 	};
 
 	///
@@ -587,6 +649,39 @@ namespace bimg
 		, bx::Error* _err = NULL
 		);
 
+	/// Write PNG that says the color space its colors are in: a cICP chunk where the primaries
+	/// and the transfer function both have H.273 code points (sRGB's with an sRGB chunk too);
+	/// else a cHRM chunk for the primaries (not ACES AP0's: its blue is under 0) and a gAMA
+	/// chunk for a transfer function that's a power, or linear. Nothing for what's
+	/// `Count`. Pixels are written as they are. One that says its color space is the
+	/// bundled uncompressed writer's.
+	///
+	/// @param[in] _writer Writer.
+	/// @param[in] _width Width in texels.
+	/// @param[in] _height Height in texels.
+	/// @param[in] _srcPitch Source pitch in bytes.
+	/// @param[in] _src Source texels.
+	/// @param[in] _format `TextureFormat::R8`, `TextureFormat::RGBA8` or `TextureFormat::BGRA8`.
+	/// @param[in] _yflip Write rows bottom to top.
+	/// @param[in] _primaries Color primaries.
+	/// @param[in] _transfer Transfer function.
+	/// @param[in,out] _err Error, when not NULL.
+	///
+	/// @returns Number of bytes written.
+	///
+	int32_t imageWritePng(
+		  bx::WriterI* _writer
+		, uint32_t _width
+		, uint32_t _height
+		, uint32_t _srcPitch
+		, const void* _src
+		, TextureFormat::Enum _format
+		, bool _yflip
+		, ColorPrimaries::Enum _primaries
+		, ColorTransfer::Enum _transfer
+		, bx::Error* _err = NULL
+		);
+
 	/// Write 24-bit BMP, alpha is dropped. Uses WIC when available, otherwise bundled uncompressed
 	/// writer.
 	///
@@ -624,6 +719,21 @@ namespace bimg
 		, bx::Error* _err
 		);
 
+	/// Write EXR that says its primaries: a `chromaticities` attribute (red, green, blue and
+	/// white, xy each). None for `ColorPrimaries::Count` (a reader takes BT.709's).
+	///
+	int32_t imageWriteExr(
+		  bx::WriterI* _writer
+		, uint32_t _width
+		, uint32_t _height
+		, uint32_t _srcPitch
+		, const void* _src
+		, TextureFormat::Enum _format
+		, bool _yflip
+		, ColorPrimaries::Enum _primaries
+		, bx::Error* _err
+		);
+
 	///
 	int32_t imageWriteHdr(
 		  bx::WriterI* _writer
@@ -658,6 +768,55 @@ namespace bimg
 		, const void* _src
 		, TextureFormat::Enum _format
 		, bool _yflip
+		, bx::Error* _err
+		);
+
+	constexpr uint32_t kCubeLutSizeMax = 256; //!< A .cube 3D LUT's points a side at most (LUT_3D_SIZE); a .3dl's too.
+
+	/// Write Autodesk .3dl 3D LUT (Lustre's, Flame's): a line of the input's levels (10 bits, a
+	/// point a side each, evenly spaced), then `_size`³ lines of red, green, blue as integers
+	/// (alpha is dropped; what's under 0 or over 1 is clipped), blue changing fastest, then
+	/// green, then red. A size that's a power of two and one (17, 33, 65) has Lustre's
+	/// `3DMESH` header, which says the output's bits; another has none, and a reader tells
+	/// them by its largest value.
+	///
+	/// @param[in] _writer Writer.
+	/// @param[in] _size Points a side, 2 to kCubeLutSizeMax.
+	/// @param[in] _src Source texels, `_size`³ of them, tightly packed, red changing fastest (a
+	///   .cube's order, a 3D image's).
+	/// @param[in] _format Any format with an unpack function.
+	/// @param[in] _bits The output's bits: 8, 10, 12 (the usual), 14 or 16.
+	/// @param[in,out] _err Error, when not NULL.
+	///
+	/// @returns Number of bytes written.
+	///
+	int32_t imageWrite3dl(
+		  bx::WriterI* _writer
+		, uint32_t _size
+		, const void* _src
+		, TextureFormat::Enum _format
+		, uint32_t _bits
+		, bx::Error* _err
+		);
+
+	/// Write Adobe .cube 3D LUT: LUT_3D_SIZE, DOMAIN_MIN 0, DOMAIN_MAX 1, then `_size`³ colors
+	/// (red, green, blue; alpha is dropped), red changing fastest, then green, then blue.
+	///
+	/// @param[in] _writer Writer.
+	/// @param[in] _size Points a side, 2 to kCubeLutSizeMax.
+	/// @param[in] _src Source texels, `_size`³ of them, tightly packed.
+	/// @param[in] _format Any format with an unpack function.
+	/// @param[in] _title Its TITLE, when not NULL or empty.
+	/// @param[in,out] _err Error, when not NULL.
+	///
+	/// @returns Number of bytes written.
+	///
+	int32_t imageWriteCube(
+		  bx::WriterI* _writer
+		, uint32_t _size
+		, const void* _src
+		, TextureFormat::Enum _format
+		, const char* _title
 		, bx::Error* _err
 		);
 
@@ -709,6 +868,29 @@ namespace bimg
 		, bx::Error* _err = NULL
 		);
 
+	/// Write KTX2 whose data format descriptor says the color space: the primaries where it
+	/// has them (KHR_DF_PRIMARIES_*: not DCI-P3's, ProPhoto's), else BT.709's; the transfer
+	/// function where it has one (KHR_DF_TRANSFER_*), else linear. An sRGB format's (`_srgb`)
+	/// is sRGB's always, and another's is never sRGB's (KTX2's rule).
+	///
+	int32_t imageWriteKtx2(
+		  bx::WriterI* _writer
+		, TextureFormat::Enum _format
+		, bool _cubeMap
+		, uint32_t _width
+		, uint32_t _height
+		, uint32_t _depth
+		, uint8_t _numMips
+		, uint32_t _numLayers
+		, bool _srgb
+		, ColorPrimaries::Enum _primaries
+		, ColorTransfer::Enum _transfer
+		, const void* _src
+		, bx::Error* _err = NULL
+		);
+
+	/// Write KTX2 of an image container: its descriptor says the container's color space
+	/// (`m_primaries`, `m_transfer`), as the one above.
 	///
 	int32_t imageWriteKtx2(
 		  bx::WriterI* _writer

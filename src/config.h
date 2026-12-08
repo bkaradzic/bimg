@@ -109,6 +109,32 @@
 #	define BIMG_CONFIG_PARSE_BMP (BIMG_CONFIG_PARSE_ENABLE && (BIMG_CONFIG_USE_WIC || BIMG_CONFIG_USE_STB_IMAGE) )
 #endif // BIMG_CONFIG_PARSE_BMP
 
+/// CUBE (Adobe .cube) - 3D color lookup table as text.
+///
+#ifndef BIMG_CONFIG_PARSE_CUBE
+#	define BIMG_CONFIG_PARSE_CUBE BIMG_CONFIG_PARSE_ENABLE
+#endif // BIMG_CONFIG_PARSE_CUBE
+
+/// 3DL (Autodesk .3dl) - 3D color lookup table as text.
+///
+#ifndef BIMG_CONFIG_PARSE_3DL
+#	define BIMG_CONFIG_PARSE_3DL BIMG_CONFIG_PARSE_ENABLE
+#endif // BIMG_CONFIG_PARSE_3DL
+
+/// CSP (cineSpace .csp) - color lookup table as text: a prelut, then a 1D or a 3D table.
+/// `lutParse`'s.
+///
+#ifndef BIMG_CONFIG_PARSE_CSP
+#	define BIMG_CONFIG_PARSE_CSP BIMG_CONFIG_PARSE_ENABLE
+#endif // BIMG_CONFIG_PARSE_CSP
+
+/// CLF (Academy/ASC Common LUT Format, SMPTE ST 2136-1) - a list of color operations as XML.
+/// `lutParse`'s.
+///
+#ifndef BIMG_CONFIG_PARSE_CLF
+#	define BIMG_CONFIG_PARSE_CLF BIMG_CONFIG_PARSE_ENABLE
+#endif // BIMG_CONFIG_PARSE_CLF
+
 /// EXR (OpenEXR) - high dynamic range image format by ILM.
 ///
 #ifndef BIMG_CONFIG_PARSE_EXR

@@ -323,6 +323,7 @@ namespace bimg
 	{
 		"AVIF", // Avif
 		"BMP",  // Bmp
+		"CUBE", // Cube
 		"DDS",  // Dds
 		"EXR",  // Exr
 		"GIF",  // Gif
@@ -331,6 +332,7 @@ namespace bimg
 		"JPEG", // Jpeg
 		"KTX",  // Ktx
 		"KTX2", // Ktx2
+		"3DL",  // Lut3dl
 		"PFM",  // Pfm
 		"PIC",  // Pic
 		"PNG",  // Png
@@ -1509,6 +1511,8 @@ namespace bimg
 		output->m_parser      = _input.m_parser;
 		output->m_hasAlpha    = _input.m_hasAlpha;
 		output->m_srgb        = _input.m_srgb;
+		output->m_primaries   = _input.m_primaries;
+		output->m_transfer    = _input.m_transfer;
 
 		const uint32_t numChannels = alpha ? 2 : 1;
 
@@ -1576,6 +1580,8 @@ namespace bimg
 
 		output->m_orientation = _input.m_orientation;
 		output->m_parser      = _input.m_parser;
+		output->m_primaries   = _input.m_primaries;
+		output->m_transfer    = _input.m_transfer;
 
 		const uint16_t numSides = _input.m_numLayers * (_input.m_cubeMap ? 6 : 1);
 
@@ -1711,6 +1717,8 @@ namespace bimg
 		}
 
 		output->m_srgb = imageContainer.m_srgb;
+		output->m_primaries = imageContainer.m_primaries;
+		output->m_transfer  = imageContainer.m_transfer;
 		output->m_hasAlpha = imageContainer.m_hasAlpha;
 		output->m_parser = imageContainer.m_parser;
 
@@ -3900,6 +3908,8 @@ namespace bimg
 		imageContainer->m_ktx2        = false;
 		imageContainer->m_pvr3        = false;
 		imageContainer->m_srgb        = false;
+		imageContainer->m_primaries   = ColorPrimaries::Count;
+		imageContainer->m_transfer    = ColorTransfer::Count;
 
 		if (NULL != _data)
 		{
@@ -4461,6 +4471,8 @@ namespace bimg
 		_imageContainer.m_ktx2        = false;
 		_imageContainer.m_pvr3        = false;
 		_imageContainer.m_srgb        = srgb;
+		_imageContainer.m_primaries   = ColorPrimaries::Count;
+		_imageContainer.m_transfer    = ColorTransfer::Count;
 		_imageContainer.m_parser      = ImageParser::Dds;
 
 		return true;
@@ -4868,6 +4880,8 @@ namespace bimg
 		_imageContainer.m_ktx2        = false;
 		_imageContainer.m_pvr3        = false;
 		_imageContainer.m_srgb        = srgb;
+		_imageContainer.m_primaries   = ColorPrimaries::Count;
+		_imageContainer.m_transfer    = ColorTransfer::Count;
 		_imageContainer.m_parser      = ImageParser::Ktx;
 
 		if (TextureFormat::Unknown == format)
@@ -5026,6 +5040,115 @@ namespace bimg
 #define KTX2_DF_TRANSFER_SRGB      2
 
 #define KTX2_DF_PRIMARIES_BT709    1
+
+	bool getChromaticities(float* _outChromaticities, ColorPrimaries::Enum _primaries)
+	{
+		struct Named
+		{
+			ColorPrimaries::Enum primaries;
+			float xy[8];
+		};
+
+		static const Named s_named[] =
+		{
+			{ ColorPrimaries::Bt709,     { 0.640f,    0.330f,    0.300f,    0.600f,    0.150f,    0.060f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::Bt601Pal,  { 0.640f,    0.330f,    0.290f,    0.600f,    0.150f,    0.060f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::Bt601Ntsc, { 0.630f,    0.340f,    0.310f,    0.595f,    0.155f,    0.070f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::Bt2020,    { 0.708f,    0.292f,    0.170f,    0.797f,    0.131f,    0.046f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::DciP3,     { 0.680f,    0.320f,    0.265f,    0.690f,    0.150f,    0.060f,    0.314f,    0.351f    } },
+			{ ColorPrimaries::DisplayP3, { 0.680f,    0.320f,    0.265f,    0.690f,    0.150f,    0.060f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::AdobeRgb,  { 0.640f,    0.330f,    0.210f,    0.710f,    0.150f,    0.060f,    0.3127f,   0.3290f   } },
+			{ ColorPrimaries::ProPhoto,  { 0.734699f, 0.265301f, 0.159597f, 0.840403f, 0.036598f, 0.000105f, 0.345704f, 0.358540f } },
+			{ ColorPrimaries::AcesAp0,   { 0.7347f,   0.2653f,   0.0f,      1.0f,      0.0001f,  -0.0770f,   0.32168f,  0.33767f  } },
+			{ ColorPrimaries::AcesAp1,   { 0.713f,    0.293f,    0.165f,    0.830f,    0.128f,    0.044f,    0.32168f,  0.33767f  } },
+		};
+
+		for (uint32_t ii = 0; ii < BX_COUNTOF(s_named); ++ii)
+		{
+			if (s_named[ii].primaries == _primaries)
+			{
+				bx::memCopy(_outChromaticities, s_named[ii].xy, sizeof(s_named[ii].xy) );
+				return true;
+			}
+		}
+
+		bx::memCopy(_outChromaticities, s_named[0].xy, sizeof(s_named[0].xy) );
+		return false;
+	}
+
+	static uint8_t ktx2PrimariesOf(ColorPrimaries::Enum _primaries)
+	{
+		switch (_primaries)
+		{
+		case ColorPrimaries::Bt601Pal:  return 2;  // KHR_DF_PRIMARIES_BT601_EBU
+		case ColorPrimaries::Bt601Ntsc: return 3;  // KHR_DF_PRIMARIES_BT601_SMPTE
+		case ColorPrimaries::Bt2020:    return 4;  // KHR_DF_PRIMARIES_BT2020
+		case ColorPrimaries::AcesAp0:   return 6;  // KHR_DF_PRIMARIES_ACES
+		case ColorPrimaries::AcesAp1:   return 7;  // KHR_DF_PRIMARIES_ACESCC
+		case ColorPrimaries::DisplayP3: return 10; // KHR_DF_PRIMARIES_DISPLAYP3
+		case ColorPrimaries::AdobeRgb:  return 11; // KHR_DF_PRIMARIES_ADOBERGB
+		default:                        break;
+		}
+
+		return KTX2_DF_PRIMARIES_BT709;
+	}
+
+	static uint8_t ktx2TransferOf(ColorTransfer::Enum _transfer, bool _srgb)
+	{
+		if (_srgb)
+		{
+			return KTX2_DF_TRANSFER_SRGB;
+		}
+
+		switch (_transfer)
+		{
+		case ColorTransfer::Bt709:    return 3;  // KHR_DF_TRANSFER_ITU
+		case ColorTransfer::Gamma24:  return 7;  // KHR_DF_TRANSFER_BT1886
+		case ColorTransfer::Hlg:      return 8;  // KHR_DF_TRANSFER_HLG_OETF
+		case ColorTransfer::Pq:       return 10; // KHR_DF_TRANSFER_PQ_EOTF
+		case ColorTransfer::Gamma26:  return 12; // KHR_DF_TRANSFER_DCIP3
+		case ColorTransfer::AdobeRgb: return 18; // KHR_DF_TRANSFER_ADOBERGB
+		default:                      break;
+		}
+
+		return KTX2_DF_TRANSFER_LINEAR;
+	}
+
+	static ColorPrimaries::Enum ktx2Primaries(uint8_t _primaries)
+	{
+		switch (_primaries)
+		{
+		case 1:  return ColorPrimaries::Bt709;     // KHR_DF_PRIMARIES_BT709
+		case 2:  return ColorPrimaries::Bt601Pal;  // KHR_DF_PRIMARIES_BT601_EBU
+		case 3:  return ColorPrimaries::Bt601Ntsc; // KHR_DF_PRIMARIES_BT601_SMPTE
+		case 4:  return ColorPrimaries::Bt2020;    // KHR_DF_PRIMARIES_BT2020
+		case 6:  return ColorPrimaries::AcesAp0;   // KHR_DF_PRIMARIES_ACES
+		case 7:  return ColorPrimaries::AcesAp1;   // KHR_DF_PRIMARIES_ACESCC
+		case 10: return ColorPrimaries::DisplayP3; // KHR_DF_PRIMARIES_DISPLAYP3
+		case 11: return ColorPrimaries::AdobeRgb;  // KHR_DF_PRIMARIES_ADOBERGB
+		default: break;
+		}
+
+		return ColorPrimaries::Count;
+	}
+
+	static ColorTransfer::Enum ktx2Transfer(uint8_t _transfer)
+	{
+		switch (_transfer)
+		{
+		case 1:  return ColorTransfer::Linear;   // KHR_DF_TRANSFER_LINEAR
+		case 2:  return ColorTransfer::Srgb;     // KHR_DF_TRANSFER_SRGB
+		case 3:  return ColorTransfer::Bt709;    // KHR_DF_TRANSFER_ITU
+		case 7:  return ColorTransfer::Gamma24;  // KHR_DF_TRANSFER_BT1886
+		case 8:  return ColorTransfer::Hlg;      // KHR_DF_TRANSFER_HLG_OETF
+		case 10: return ColorTransfer::Pq;       // KHR_DF_TRANSFER_PQ_EOTF
+		case 12: return ColorTransfer::Gamma26;  // KHR_DF_TRANSFER_DCIP3
+		case 18: return ColorTransfer::AdobeRgb; // KHR_DF_TRANSFER_ADOBERGB
+		default: break;
+		}
+
+		return ColorTransfer::Count;
+	}
 
 #define KTX2_DF_CHANNEL_RGBSDA_R   0
 #define KTX2_DF_CHANNEL_RGBSDA_G   1
@@ -5244,7 +5367,17 @@ namespace bimg
 		uint64_t sgdByteLength;
 		bx::read(&reader, sgdByteLength, _err);
 
-		BX_UNUSED(typeSize, dfdByteOffset, dfdByteLength, kvdByteOffset, kvdByteLength, sgdByteOffset, sgdByteLength);
+		BX_UNUSED(typeSize, kvdByteOffset, kvdByteLength, sgdByteOffset, sgdByteLength);
+
+		ColorPrimaries::Enum primaries = ColorPrimaries::Count;
+		ColorTransfer::Enum  transfer  = ColorTransfer::Count;
+
+		if (16 <= dfdByteLength
+		&&  uint64_t(dfdByteOffset) + 16 <= _size)
+		{
+			primaries = ktx2Primaries(src[dfdByteOffset + 13]);
+			transfer  = ktx2Transfer(src[dfdByteOffset + 14]);
+		}
 
 		if (!_err->isOk() )
 		{
@@ -5394,6 +5527,8 @@ namespace bimg
 		_imageContainer.m_ktx2        = true;
 		_imageContainer.m_pvr3        = false;
 		_imageContainer.m_srgb        = srgb;
+		_imageContainer.m_primaries   = primaries;
+		_imageContainer.m_transfer    = transfer;
 		_imageContainer.m_parser      = ImageParser::Ktx2;
 
 		return true;
@@ -5427,6 +5562,8 @@ namespace bimg
 		}
 
 		output->m_srgb = imageContainer.m_srgb;
+		output->m_primaries = imageContainer.m_primaries;
+		output->m_transfer  = imageContainer.m_transfer;
 		output->m_parser = imageContainer.m_parser;
 
 		const uint16_t numSides = imageContainer.m_numLayers * (imageContainer.m_cubeMap ? 6 : 1);
@@ -5610,7 +5747,7 @@ namespace bimg
 		return 4 + 24 + 16 * _dfd.m_numSamples;
 	}
 
-	static int32_t imageWriteKtx2Dfd(bx::WriterI* _writer, TextureFormat::Enum _format, bool _srgb, const Ktx2DfdDescriptor& _dfd, bx::Error* _err)
+	static int32_t imageWriteKtx2Dfd(bx::WriterI* _writer, TextureFormat::Enum _format, bool _srgb, ColorPrimaries::Enum _primaries, ColorTransfer::Enum _transfer, const Ktx2DfdDescriptor& _dfd, bx::Error* _err)
 	{
 		BX_ERROR_SCOPE(_err);
 
@@ -5630,8 +5767,8 @@ namespace bimg
 		total += bx::write(_writer, descriptorBlockSize, _err);
 
 		total += bx::write(_writer, uint8_t(_dfd.m_colorModel), _err);
-		total += bx::write(_writer, uint8_t(KTX2_DF_PRIMARIES_BT709), _err);
-		total += bx::write(_writer, uint8_t(_srgb ? KTX2_DF_TRANSFER_SRGB : KTX2_DF_TRANSFER_LINEAR), _err);
+		total += bx::write(_writer, ktx2PrimariesOf(_primaries), _err);
+		total += bx::write(_writer, ktx2TransferOf(_transfer, _srgb), _err);
 		total += bx::write(_writer, uint8_t(0), _err); // flags
 
 		total += bx::write(_writer, uint8_t(blockWidth  - 1), _err);
@@ -5663,6 +5800,11 @@ namespace bimg
 	}
 
 	int32_t imageWriteKtx2(bx::WriterI* _writer, TextureFormat::Enum _format, bool _cubeMap, uint32_t _width, uint32_t _height, uint32_t _depth, uint8_t _numMips, uint32_t _numLayers, bool _srgb, const void* _src, bx::Error* _err)
+	{
+		return imageWriteKtx2(_writer, _format, _cubeMap, _width, _height, _depth, _numMips, _numLayers, _srgb, ColorPrimaries::Count, ColorTransfer::Count, _src, _err);
+	}
+
+	int32_t imageWriteKtx2(bx::WriterI* _writer, TextureFormat::Enum _format, bool _cubeMap, uint32_t _width, uint32_t _height, uint32_t _depth, uint8_t _numMips, uint32_t _numLayers, bool _srgb, ColorPrimaries::Enum _primaries, ColorTransfer::Enum _transfer, const void* _src, bx::Error* _err)
 	{
 		BX_ERROR_SCOPE(_err);
 
@@ -5778,7 +5920,7 @@ namespace bimg
 			total += bx::write(_writer, levels[lod].byteLength, _err); // uncompressedByteLength == byteLength
 		}
 
-		total += imageWriteKtx2Dfd(_writer, _format, _srgb, dfd, _err);
+		total += imageWriteKtx2Dfd(_writer, _format, _srgb, _primaries, _transfer, dfd, _err);
 
 		const uint8_t* src = (const uint8_t*)_src;
 
@@ -5931,7 +6073,7 @@ namespace bimg
 			total += bx::write(_writer, levels[lod].byteLength, _err);
 		}
 
-		total += imageWriteKtx2Dfd(_writer, format, _imageContainer.m_srgb, dfd, _err);
+		total += imageWriteKtx2Dfd(_writer, format, _imageContainer.m_srgb, _imageContainer.m_primaries, _imageContainer.m_transfer, dfd, _err);
 
 		for (int32_t lod = int32_t(numMips) - 1; lod >= 0 && _err->isOk(); --lod)
 		{
@@ -6120,6 +6262,8 @@ namespace bimg
 		_imageContainer.m_ktx2        = false;
 		_imageContainer.m_pvr3        = true;
 		_imageContainer.m_srgb        = colorSpace > 0;
+		_imageContainer.m_primaries   = ColorPrimaries::Count;
+		_imageContainer.m_transfer    = ColorTransfer::Count;
 		_imageContainer.m_parser      = ImageParser::Pvr3;
 
 		return TextureFormat::Unknown != format;
@@ -6179,6 +6323,8 @@ namespace bimg
 			_imageContainer.m_ktx2      = false;
 			_imageContainer.m_pvr3      = false;
 			_imageContainer.m_srgb      = false;
+			_imageContainer.m_primaries = ColorPrimaries::Count;
+			_imageContainer.m_transfer  = ColorTransfer::Count;
 			_imageContainer.m_parser    = ImageParser::Count;
 
 			return _err->isOk();
@@ -7331,6 +7477,88 @@ namespace bimg
 
 	int32_t imageWritePng(bx::WriterI* _writer, uint32_t _width, uint32_t _height, uint32_t _srcPitch, const void* _src, TextureFormat::Enum _format, bool _yflip, bx::Error* _err)
 	{
+		return imageWritePng(_writer, _width, _height, _srcPitch, _src, _format, _yflip, ColorPrimaries::Count, ColorTransfer::Count, _err);
+	}
+
+	static int32_t pngWriteChunk(bx::WriterI* _writer, const char* _type, const void* _data, uint32_t _size, bx::Error* _err)
+	{
+		int32_t total = 0;
+		total += bx::write(_writer, bx::toBigEndian<uint32_t>(_size), _err);
+
+		HashWriter<bx::HashCrc32> writerC(_writer);
+		total += bx::write(&writerC, _type, 4, _err);
+		total += bx::write(&writerC, _data, int32_t(_size), _err);
+		total += bx::write(_writer, bx::toBigEndian(writerC.end() ), _err);
+
+		return total;
+	}
+
+	static int32_t pngWriteColorSpace(bx::WriterI* _writer, ColorPrimaries::Enum _primaries, ColorTransfer::Enum _transfer, bx::Error* _err)
+	{
+		const bool primaries = ColorPrimaries::Count != _primaries;
+		const bool transfer  = ColorTransfer::Count  != _transfer;
+
+		int32_t total = 0;
+
+		if (primaries
+		&&  transfer
+		&&  0 != s_cicpColorPrimaries[_primaries]
+		&&  0 != s_cicpColorTransfer[_transfer])
+		{
+			const uint8_t cicp[4] = { s_cicpColorPrimaries[_primaries], s_cicpColorTransfer[_transfer], 0, 1 };
+			total += pngWriteChunk(_writer, "cICP", cicp, sizeof(cicp), _err);
+
+			if (ColorPrimaries::Bt709 == _primaries
+			&&  ColorTransfer::Srgb   == _transfer)
+			{
+				const uint8_t intent = 0; // perceptual
+				total += pngWriteChunk(_writer, "sRGB", &intent, 1, _err);
+			}
+
+			return total;
+		}
+
+		float power = 0.0f;
+
+		switch (_transfer)
+		{
+		case ColorTransfer::Linear:   power = 1.0f;          break;
+		case ColorTransfer::Gamma22:  power = 2.2f;          break;
+		case ColorTransfer::Gamma24:  power = 2.4f;          break;
+		case ColorTransfer::Gamma26:  power = 2.6f;          break;
+		case ColorTransfer::Gamma28:  power = 2.8f;          break;
+		case ColorTransfer::AdobeRgb: power = 563.0f/256.0f; break;
+		case ColorTransfer::ProPhoto: power = 1.8f;          break;
+		default:                                             break;
+		}
+
+		if (0.0f < power)
+		{
+			const uint32_t gamma = bx::toBigEndian<uint32_t>(uint32_t(100000.0f/power + 0.5f) );
+			total += pngWriteChunk(_writer, "gAMA", &gamma, sizeof(gamma), _err);
+		}
+
+		// cHRM can't store ACES AP0's negative blue y.
+		float xy[8];
+
+		if (getChromaticities(xy, _primaries)
+		&&  ColorPrimaries::AcesAp0 != _primaries)
+		{
+			uint32_t chrm[8];
+
+			for (uint32_t ii = 0; ii < 8; ++ii)
+			{
+				chrm[ii] = bx::toBigEndian<uint32_t>(uint32_t(xy[(ii + 6)%8]*100000.0f + 0.5f) );
+			}
+
+			total += pngWriteChunk(_writer, "cHRM", chrm, sizeof(chrm), _err);
+		}
+
+		return total;
+	}
+
+	int32_t imageWritePng(bx::WriterI* _writer, uint32_t _width, uint32_t _height, uint32_t _srcPitch, const void* _src, TextureFormat::Enum _format, bool _yflip, ColorPrimaries::Enum _primaries, ColorTransfer::Enum _transfer, bx::Error* _err)
+	{
 		BX_ERROR_SCOPE(_err);
 
 		const ImageWriteFormat* format = imageWriteFormat(_format);
@@ -7356,7 +7584,12 @@ namespace bimg
 			return 0;
 		}
 
-		const int32_t written = imageEncodeWic(_writer, WicContainer::Png, _width, _height, _srcPitch, _src, _format, _yflip, _err);
+		// WIC doesn't write color space chunks.
+		const bool tagged = ColorPrimaries::Count != _primaries
+			|| ColorTransfer::Count != _transfer
+			;
+
+		const int32_t written = tagged ? 0 : imageEncodeWic(_writer, WicContainer::Png, _width, _height, _srcPitch, _src, _format, _yflip, _err);
 
 		if (0 != written
 		||  !_err->isOk() )
@@ -7376,6 +7609,8 @@ namespace bimg
 		total += bx::write(&writerC, uint8_t(grayscale ? 0 : 6), _err);
 		total += bx::writeRep(&writerC, 0, 3, _err);
 		total += bx::write(_writer, bx::toBigEndian(writerC.end() ), _err);
+
+		total += pngWriteColorSpace(_writer, _primaries, _transfer, _err);
 
 		total += bx::write(_writer, bx::toBigEndian<uint32_t>(uint32_t(idatSize) ), _err);
 
@@ -7508,6 +7743,11 @@ namespace bimg
 
 	int32_t imageWriteExr(bx::WriterI* _writer, uint32_t _width, uint32_t _height, uint32_t _srcPitch, const void* _src, TextureFormat::Enum _format, bool _yflip, bx::Error* _err)
 	{
+		return imageWriteExr(_writer, _width, _height, _srcPitch, _src, _format, _yflip, ColorPrimaries::Count, _err);
+	}
+
+	int32_t imageWriteExr(bx::WriterI* _writer, uint32_t _width, uint32_t _height, uint32_t _srcPitch, const void* _src, TextureFormat::Enum _format, bool _yflip, ColorPrimaries::Enum _primaries, bx::Error* _err)
+	{
 		BX_ERROR_SCOPE(_err);
 
 		const uint32_t texelSize = getBitsPerPixel(_format)/8;
@@ -7539,6 +7779,22 @@ namespace bimg
 		int32_t total = 0;
 		total += bx::write(_writer, "v/1\x01", _err);
 		total += bx::writeLE(_writer, uint32_t(2), _err);
+
+		float chromaticities[8];
+
+		if (getChromaticities(chromaticities, _primaries) )
+		{
+			total += bx::write(_writer, "chromaticities", _err);
+			total += bx::write(_writer, '\0', _err);
+			total += bx::write(_writer, "chromaticities", _err);
+			total += bx::write(_writer, '\0', _err);
+			total += bx::writeLE(_writer, uint32_t(sizeof(chromaticities) ), _err);
+
+			for (uint32_t ii = 0; ii < BX_COUNTOF(chromaticities); ++ii)
+			{
+				total += bx::writeLE(_writer, chromaticities[ii], _err);
+			}
+		}
 
 		total += bx::write(_writer, "channels", _err);
 		total += bx::write(_writer, '\0', _err);
@@ -7922,6 +8178,122 @@ namespace bimg
 			}
 
 			data += step;
+		}
+
+		return total;
+	}
+
+	int32_t imageWriteCube(bx::WriterI* _writer, uint32_t _size, const void* _src, TextureFormat::Enum _format, const char* _title, bx::Error* _err)
+	{
+		BX_ERROR_SCOPE(_err);
+
+		UnpackFn unpack = getUnpack(_format);
+
+		if (NULL == unpack)
+		{
+			BX_ERROR_SET(_err, BIMG_ERROR, "CUBE: Unsupported texture format.");
+			return 0;
+		}
+
+		if (2 > _size
+		||  kCubeLutSizeMax < _size)
+		{
+			BX_ERROR_SET(_err, BIMG_ERROR, "CUBE: LUT_3D_SIZE isn't 2 to 256.");
+			return 0;
+		}
+
+		int32_t total = 0;
+
+		if (NULL != _title
+		&&  '\0' != _title[0])
+		{
+			total += bx::write(_writer, _err, "TITLE \"%s\"\n", _title);
+		}
+
+		total += bx::write(_writer, _err, "LUT_3D_SIZE %u\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n", _size);
+
+		const uint32_t bpp = getBitsPerPixel(_format);
+		const uint8_t* src = (const uint8_t*)_src;
+
+		for (uint32_t ii = 0, num = _size*_size*_size; ii < num && _err->isOk(); ++ii)
+		{
+			float rgba[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			unpack(rgba, &src[uint64_t(ii)*bpp/8]);
+			total += bx::write(_writer, _err, "%.6f %.6f %.6f\n", double(rgba[0]), double(rgba[1]), double(rgba[2]) );
+		}
+
+		return total;
+	}
+
+	int32_t imageWrite3dl(bx::WriterI* _writer, uint32_t _size, const void* _src, TextureFormat::Enum _format, uint32_t _bits, bx::Error* _err)
+	{
+		BX_ERROR_SCOPE(_err);
+
+		UnpackFn unpack = getUnpack(_format);
+
+		if (NULL == unpack)
+		{
+			BX_ERROR_SET(_err, BIMG_ERROR, "3DL: Unsupported texture format.");
+			return 0;
+		}
+
+		if (2 > _size
+		||  kCubeLutSizeMax < _size)
+		{
+			BX_ERROR_SET(_err, BIMG_ERROR, "3DL: Its points a side aren't 2 to 256.");
+			return 0;
+		}
+
+		if (8 > _bits
+		||  16 < _bits
+		||  0 != (_bits & 1) )
+		{
+			BX_ERROR_SET(_err, BIMG_ERROR, "3DL: Its output's bits aren't 8, 10, 12, 14 or 16.");
+			return 0;
+		}
+
+		int32_t total = 0;
+
+		const uint32_t steps = _size - 1;
+		const bool     mesh  = bx::isPowerOf2(steps) && 1 < steps;
+
+		if (mesh)
+		{
+			total += bx::write(_writer, _err, "3DMESH\nMesh %u %u\n", bx::ceilLog2(steps), _bits);
+		}
+
+		for (uint32_t ii = 0; ii < _size; ++ii)
+		{
+			total += bx::write(_writer, _err, "%s%u", 0 == ii ? "" : " ", (ii*1023 + steps/2)/steps);
+		}
+
+		total += bx::write(_writer, _err, "\n");
+
+		const uint32_t bpp   = getBitsPerPixel(_format);
+		const uint8_t* src   = (const uint8_t*)_src;
+		const float    white = float( (1u << _bits) - 1);
+
+		for (uint32_t rr = 0; rr < _size && _err->isOk(); ++rr)
+		{
+			for (uint32_t gg = 0; gg < _size; ++gg)
+			{
+				for (uint32_t bb = 0; bb < _size; ++bb)
+				{
+					const uint64_t index = rr + uint64_t(gg)*_size + uint64_t(bb)*_size*_size;
+					float rgba[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+					unpack(rgba, &src[index*bpp/8]);
+					total += bx::write(_writer, _err, "%u %u %u\n"
+						, uint32_t(bx::clamp(rgba[0], 0.0f, 1.0f)*white + 0.5f)
+						, uint32_t(bx::clamp(rgba[1], 0.0f, 1.0f)*white + 0.5f)
+						, uint32_t(bx::clamp(rgba[2], 0.0f, 1.0f)*white + 0.5f)
+						);
+				}
+			}
+		}
+
+		if (mesh)
+		{
+			total += bx::write(_writer, _err, "\nLUT8\ngamma 1.0\n");
 		}
 
 		return total;

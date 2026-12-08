@@ -27,6 +27,15 @@ project "bimg_decode"
 		path.join(BIMG_DIR, "src/image_decode*.*"),
 	}
 
+	includedirs {
+		path.join(BIMG_DIR, "3rdparty/simple-svg/include"),
+	}
+
+	files {
+		path.join(BIMG_DIR, "3rdparty/simple-svg/include/**.h"),
+		path.join(BIMG_DIR, "3rdparty/simple-svg/src/**.cpp"),
+	}
+
 	if _OPTIONS["with-libheif"] then
 		defines {
 			"BIMG_CONFIG_PARSE_HEIF=1",

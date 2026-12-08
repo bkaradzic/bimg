@@ -171,6 +171,8 @@ bimg::ImageContainer* convert(bx::AllocatorI* _allocator, const void* _inputData
 		return NULL;
 	}
 
+	const bimg::ColorPrimaries::Enum primaries = NULL != input ? input->m_primaries : bimg::ColorPrimaries::Count;
+
 	if (NULL != input)
 	{
 		bimg::TextureFormat::Enum inputFormat  = input->m_format;
@@ -394,6 +396,11 @@ bimg::ImageContainer* convert(bx::AllocatorI* _allocator, const void* _inputData
 			}
 
 			bimg::imageFree(input);
+			if (NULL != output)
+			{
+				output->m_primaries = primaries;
+			}
+
 			return output;
 		}
 
@@ -443,6 +450,11 @@ bimg::ImageContainer* convert(bx::AllocatorI* _allocator, const void* _inputData
 			}
 
 			bimg::imageFree(input);
+			if (NULL != output)
+			{
+				output->m_primaries = primaries;
+			}
+
 			return output;
 		}
 
@@ -1009,6 +1021,11 @@ bimg::ImageContainer* convert(bx::AllocatorI* _allocator, const void* _inputData
 		output = NULL;
 	}
 
+	if (NULL != output)
+	{
+		output->m_primaries = primaries;
+	}
+
 	return output;
 }
 
@@ -1542,6 +1559,8 @@ int main(int _argc, const char* _argv[])
 					, mip.m_data
 					, output->m_format
 					, false
+					, output->m_primaries
+					, bimg::ColorTransfer::Count
 					, &err
 					);
 			}
@@ -1556,6 +1575,7 @@ int main(int _argc, const char* _argv[])
 					, mip.m_data
 					, output->m_format
 					, false
+					, output->m_primaries
 					, &err
 					);
 			}
