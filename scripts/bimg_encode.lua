@@ -21,15 +21,16 @@ project "bimg_encode"
 		path.join(BIMG_DIR, "src/image_cubemap_filter.*"),
 		path.join(BIMG_DIR, "3rdparty/libsquish/**.cpp"),
 		path.join(BIMG_DIR, "3rdparty/libsquish/**.h"),
-		path.join(BIMG_DIR, "3rdparty/edtaa3/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/edtaa3/edtaa3-amalgamated.cpp"),
 		path.join(BIMG_DIR, "3rdparty/edtaa3/**.h"),
-		path.join(BIMG_DIR, "3rdparty/etc1/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/etc1/etc1-amalgamated.cpp"),
 		path.join(BIMG_DIR, "3rdparty/etc1/**.h"),
-		path.join(BIMG_DIR, "3rdparty/etcpak/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/etcpak/etcpak-amalgamated.cpp"),
 		path.join(BIMG_DIR, "3rdparty/etcpak/**.hpp"),
-		path.join(BIMG_DIR, "3rdparty/nvtt/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/nvtt/nvtt-*.cpp"),
+		path.join(BIMG_DIR, "3rdparty/nvtt/nvtt.cpp"),
 		path.join(BIMG_DIR, "3rdparty/nvtt/**.h"),
-		path.join(BIMG_DIR, "3rdparty/pvrtc/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/pvrtc/pvrtc-amalgamated.cpp"),
 		path.join(BIMG_DIR, "3rdparty/pvrtc/**.h"),
 		path.join(BIMG_DIR, "3rdparty/tinyexr/**.h"),
 		path.join(BIMG_DIR, "3rdparty/iqa/include/**.h"),
@@ -47,26 +48,6 @@ project "bimg_encode"
 	configuration { "linux-*" }
 		buildoptions {
 			"-fPIC",
-		}
-
-	configuration { "mingw* or linux* or osx*" }
-		buildoptions {
-			"-Wno-implicit-fallthrough",
-			"-Wno-parentheses",
-			"-Wno-return-type",
-			"-Wno-shadow",
-			"-Wno-shift-negative-value",
-			"-Wno-sign-compare",
-			"-Wno-undef",
-		}
-
-		buildoptions_cpp {
-			"-Wno-deprecated-copy",
-		}
-
-	configuration { "mingw* or linux-gcc-*" }
-		buildoptions_cpp {
-			"-Wno-class-memaccess",
 		}
 
 	configuration {}

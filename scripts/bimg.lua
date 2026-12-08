@@ -24,7 +24,8 @@ project "bimg"
 		path.join(BIMG_DIR, "src/bimg_p.h"),
 		path.join(BIMG_DIR, "src/config.h"),
 
-		path.join(BIMG_DIR, "3rdparty/astc-encoder/source/**.cpp"),
+		path.join(BIMG_DIR, "3rdparty/astc-encoder/astcenc-amalgamated.cpp"),
+		path.join(BIMG_DIR, "3rdparty/astc-encoder/source/astcenc_symbolic_physical.cpp"),
 		path.join(BIMG_DIR, "3rdparty/astc-encoder/source/**.h"),
 	}
 
