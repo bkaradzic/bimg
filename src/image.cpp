@@ -274,22 +274,23 @@ namespace bimg
 
 	bool isFloat(TextureFormat::Enum _format)
 	{
-		return uint8_t(bx::EncodingType::Float) == s_imageBlockInfo[_format].encoding;
+		return uint8_t(bx::EncodingType::Float) == getBlockInfo(_format).encoding;
 	}
 
 	uint8_t getBitsPerPixel(TextureFormat::Enum _format)
 	{
-		return s_imageBlockInfo[_format].bitsPerPixel;
+		return getBlockInfo(_format).bitsPerPixel;
 	}
 
 	const ImageBlockInfo& getBlockInfo(TextureFormat::Enum _format)
 	{
+		BX_ASSERT(_format < TextureFormat::Count, "Invalid texture format %d.", _format);
 		return s_imageBlockInfo[_format];
 	}
 
 	uint8_t getBlockSize(TextureFormat::Enum _format)
 	{
-		return s_imageBlockInfo[_format].blockSize;
+		return getBlockInfo(_format).blockSize;
 	}
 
 	const char* getName(TextureFormat::Enum _format)
