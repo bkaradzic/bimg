@@ -576,45 +576,101 @@ namespace bimg
 		}
 	}
 
-	BX_SIMD_INLINE bx::simd128_t simd_to_linear(bx::simd128_t _a)
+	struct SrgbToLinear
 	{
-		using namespace bx;
-		const simd128_t f12_92   = simd128_ld(12.92f, 12.92f, 12.92f, 1.0f);
-		const simd128_t f0_055   = simd128_ld(0.055f, 0.055f, 0.055f, 0.0f);
-		const simd128_t f1_055   = simd128_ld(1.055f, 1.055f, 1.055f, 1.0f);
-		const simd128_t f2_4     = simd128_ld(2.4f, 2.4f, 2.4f, 1.0f);
-		const simd128_t f0_04045 = simd128_ld(0.04045f, 0.04045f, 0.04045f, 0.0f);
-		const simd128_t lo       = simd_f32_div(_a, f12_92);
-		const simd128_t tmp0     = simd_f32_add(_a, f0_055);
-		const simd128_t tmp1     = simd_f32_div(tmp0, f1_055);
-		const simd128_t hi       = simd_f32_pow(tmp1, f2_4);
-		const simd128_t mask     = simd_f32_cmple(_a, f0_04045);
-		const simd128_t result   = simd_selb(mask, lo, hi);
+		constexpr SrgbToLinear(float _offset)
+			: value{}
+		{
+			for (uint32_t ii = 0; ii < 256; ++ii)
+			{
+				value[ii] = bx::toLinear( (float(ii) + _offset)/255.0f);
+			}
+		}
 
-		return result;
+		float value[256];
+	};
+
+	static constexpr SrgbToLinear s_srgbToLinear(0.0f);
+	static constexpr SrgbToLinear s_srgbToLinearNext(0.5f);
+
+	struct LinearToSrgb
+	{
+		static constexpr uint32_t kNumSteps = 4096;
+
+		constexpr LinearToSrgb()
+			: value{}
+		{
+			for (uint32_t ii = 0, srgb = 0; ii <= kNumSteps; ++ii)
+			{
+				srgb += s_srgbToLinearNext.value[srgb] <= float(ii)/float(kNumSteps);
+				value[ii] = uint8_t(srgb);
+			}
+		}
+
+		uint8_t value[kNumSteps + 1];
+	};
+
+	static constexpr LinearToSrgb s_linearToSrgb;
+
+	BX_FORCE_INLINE uint8_t linearToSrgb(float _linear)
+	{
+		const uint8_t srgb = s_linearToSrgb.value[uint32_t(_linear*float(LinearToSrgb::kNumSteps) )];
+		return uint8_t(srgb + (s_srgbToLinearNext.value[srgb] <= _linear) );
 	}
 
-	BX_SIMD_INLINE bx::simd128_t simd_to_gamma(bx::simd128_t _a)
+	static void imageRgba8SrgbDownsample2x2(void* _dst, uint32_t _width, uint32_t _height, uint32_t _depth, uint32_t _srcPitch, uint32_t _dstPitch, const void* _src)
 	{
-		using namespace bx;
-		const simd128_t f12_92     = simd128_ld(12.92f, 12.92f, 12.92f, 1.0f);
-		const simd128_t f0_055     = simd128_ld(0.055f, 0.055f, 0.055f, 0.0f);
-		const simd128_t f1_055     = simd128_ld(1.055f, 1.055f, 1.055f, 1.0f);
-		const simd128_t f1o2_4     = simd128_ld(1.0f/2.4f, 1.0f/2.4f, 1.0f/2.4f, 1.0f);
-		const simd128_t f0_0031308 = simd128_ld(0.0031308f, 0.0031308f, 0.0031308f, 0.0f);
-		const simd128_t lo         = simd_f32_mul(_a, f12_92);
-		const simd128_t absa       = simd_f32_abs(_a);
-		const simd128_t tmp0       = simd_f32_pow(absa, f1o2_4);
-		const simd128_t tmp1       = simd_f32_mul(tmp0, f1_055);
-		const simd128_t hi         = simd_f32_sub(tmp1, f0_055);
-		const simd128_t mask       = simd_f32_cmple(_a, f0_0031308);
-		const simd128_t result     = simd_selb(mask, lo, hi);
+		const uint32_t dstWidth  = bx::max<uint32_t>(1, _width/2);
+		const uint32_t dstHeight = bx::max<uint32_t>(1, _height/2);
 
-		return result;
+		if (1 == _width
+		&&  1 == _height)
+		{
+			return;
+		}
+
+		const float* toLinear = s_srgbToLinear.value;
+
+		const uint32_t xoff = 1 < _width  ? 4         : 0;
+		const uint32_t yoff = 1 < _height ? _srcPitch : 0;
+
+		const uint8_t* src = (const uint8_t*)_src;
+
+		using namespace bx;
+		const simd128_t quarter = simd128_splat(0.25f);
+
+		for (uint32_t zz = 0; zz < _depth; ++zz)
+		{
+			for (uint32_t yy = 0, ystep = _srcPitch*2; yy < dstHeight; ++yy, src += ystep)
+			{
+				uint8_t* dst = (uint8_t*)_dst + uint64_t(yy)*_dstPitch;
+				const uint8_t* rgba0 = src;
+				const uint8_t* rgba1 = src + yoff;
+
+				for (uint32_t xx = 0; xx < dstWidth; ++xx, rgba0 += 8, rgba1 += 8, dst += 4)
+				{
+					const simd128_t rgb0 = simd128_ld(toLinear[rgba0[0] ], toLinear[rgba0[1] ], toLinear[rgba0[2] ], 0.0f);
+					const simd128_t rgb1 = simd128_ld(toLinear[rgba0[xoff + 0] ], toLinear[rgba0[xoff + 1] ], toLinear[rgba0[xoff + 2] ], 0.0f);
+					const simd128_t rgb2 = simd128_ld(toLinear[rgba1[0] ], toLinear[rgba1[1] ], toLinear[rgba1[2] ], 0.0f);
+					const simd128_t rgb3 = simd128_ld(toLinear[rgba1[xoff + 0] ], toLinear[rgba1[xoff + 1] ], toLinear[rgba1[xoff + 2] ], 0.0f);
+					const simd128_t sum0 = simd_f32_add(rgb0, rgb1);
+					const simd128_t sum1 = simd_f32_add(rgb2, rgb3);
+					const simd128_t sum2 = simd_f32_add(sum0, sum1);
+					const simd128_t avg  = simd_f32_mul(sum2, quarter);
+
+					BX_ALIGN_DECL_16(float linear[4]);
+					simd_st(linear, avg);
+
+					dst[0] = linearToSrgb(linear[0]);
+					dst[1] = linearToSrgb(linear[1]);
+					dst[2] = linearToSrgb(linear[2]);
+					dst[3] = uint8_t( (rgba0[3] + rgba0[xoff + 3] + rgba1[3] + rgba1[xoff + 3] + 2)/4);
+				}
+			}
+		}
 	}
 
-	template<bool SrgbT>
-	static void imageRgba8Downsample2x2T(void* _dst, uint32_t _width, uint32_t _height, uint32_t _depth, uint32_t _srcPitch, uint32_t _dstPitch, const void* _src)
+	static void imageRgba8LinearDownsample2x2(void* _dst, uint32_t _width, uint32_t _height, uint32_t _depth, uint32_t _srcPitch, uint32_t _dstPitch, const void* _src)
 	{
 		const uint32_t dstWidth  = bx::max<uint32_t>(1, _width/2);
 		const uint32_t dstHeight = bx::max<uint32_t>(1, _height/2);
@@ -675,18 +731,14 @@ namespace bimg
 					const simd128_t abgr2n = simd_f32_mul(abgr2c, unpack);
 					const simd128_t abgr3n = simd_f32_mul(abgr3c, unpack);
 
-					const simd128_t abgr0l = SrgbT ? simd_to_linear(abgr0n) : abgr0n;
-					const simd128_t abgr1l = SrgbT ? simd_to_linear(abgr1n) : abgr1n;
-					const simd128_t abgr2l = SrgbT ? simd_to_linear(abgr2n) : abgr2n;
-					const simd128_t abgr3l = SrgbT ? simd_to_linear(abgr3n) : abgr3n;
-
-					const simd128_t sum0   = simd_f32_add(abgr0l, abgr1l);
-					const simd128_t sum1   = simd_f32_add(abgr2l, abgr3l);
+					const simd128_t sum0   = simd_f32_add(abgr0n, abgr1n);
+					const simd128_t sum1   = simd_f32_add(abgr2n, abgr3n);
 					const simd128_t sum2   = simd_f32_add(sum0, sum1);
-					const simd128_t avg0   = simd_f32_mul(sum2, quater);
-					const simd128_t avg1   = SrgbT ? simd_to_gamma(avg0) : avg0;
+					const simd128_t avg    = simd_f32_mul(sum2, quater);
 
-					const simd128_t bytes  = simd_f32_min(scale, simd_f32_add(simd_f32_mul(avg1, scale), half) );
+					const simd128_t avg0   = simd_f32_mul(avg, scale);
+					const simd128_t avg1   = simd_f32_add(avg0, half);
+					const simd128_t bytes  = simd_f32_min(avg1, scale);
 					const simd128_t avg2   = simd_f32_mul(bytes, pack);
 					const simd128_t ftoi0  = simd_f32_ftoi_trunc(avg2);
 					const simd128_t ftoi1  = simd_and(ftoi0, pmask);
@@ -706,11 +758,11 @@ namespace bimg
 	{
 		if (_srgb)
 		{
-			imageRgba8Downsample2x2T<true>(_dst, _width, _height, _depth, _srcPitch, _dstPitch, _src);
+			imageRgba8SrgbDownsample2x2(_dst, _width, _height, _depth, _srcPitch, _dstPitch, _src);
 		}
 		else
 		{
-			imageRgba8Downsample2x2T<false>(_dst, _width, _height, _depth, _srcPitch, _dstPitch, _src);
+			imageRgba8LinearDownsample2x2(_dst, _width, _height, _depth, _srcPitch, _dstPitch, _src);
 		}
 	}
 
