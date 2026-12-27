@@ -686,69 +686,57 @@ namespace bimg
 
 		const uint8_t* src = (const uint8_t*)_src;
 
+		// Exact round-half-up 2x2 average: (a + b + c + d + 2) >> 2.
+		// Each 16-bit lane holds one channel (R/B via mask 0x00ff00ff, G/A via >> 8);
+		// maximum sum is 4*255 + 2 = 1022 < 65536, so 16-bit additions never carry.
 		using namespace bx;
-		const simd128_t unpack = simd128_ld(1.0f/255.0f, 1.0f/(256.0f*255.0f), 1.0f/(65536.0f*255.0f), 1.0f/(16777216.0f*255.0f));
-		const simd128_t pack   = simd128_ld(1.0f, 256.0f*0.5f, 65536.0f, 16777216.0f*0.5f);
-		const simd128_t umask  = simd128_ld(0xffu, 0xff00u, 0xff0000u, 0xff000000u);
-		const simd128_t pmask  = simd128_ld(0xffu, 0x7f80u, 0xff0000u, 0x7f800000u);
-		const simd128_t wflip  = simd128_ld(0u, 0u, 0u, 0x80000000u);
-		const simd128_t wadd   = simd128_ld(0.0f, 0.0f, 0.0f, 32768.0f*65536.0f);
-		const simd128_t quater = simd128_splat(0.25f);
-		const simd128_t scale  = simd128_splat(255.0f);
-		const simd128_t half   = simd128_splat(0.5f);
+		const simd128_t mask = simd128_splat(uint32_t(0x00ff00ffu) );
+		const simd128_t bias = simd128_splat(uint32_t(0x00020002u) );
 
 		for (uint32_t zz = 0; zz < _depth; ++zz)
 		{
 			for (uint32_t yy = 0, ystep = _srcPitch*2; yy < dstHeight; ++yy, src += ystep)
 			{
 				uint8_t* dst = (uint8_t*)_dst + uint64_t(yy)*_dstPitch;
-				const uint8_t* rgba = src;
-				for (uint32_t xx = 0; xx < dstWidth; ++xx, rgba += 8, dst += 4)
+				const uint8_t* rgba0 = src;
+				const uint8_t* rgba1 = src + yoff;
+
+				uint32_t xx = 0;
+				for (; xx + 4 <= dstWidth; xx += 4, rgba0 += 32, rgba1 += 32, dst += 16)
 				{
-					const simd128_t abgr0  = simd128_splat(*(const uint32_t*)(rgba) );
-					const simd128_t abgr1  = simd128_splat(*(const uint32_t*)(rgba+xoff) );
-					const simd128_t abgr2  = simd128_splat(*(const uint32_t*)(rgba+yoff) );
-					const simd128_t abgr3  = simd128_splat(*(const uint32_t*)(rgba+yoff+xoff) );
+					const simd128_t r0a = simd128_ldu(rgba0);
+					const simd128_t r0b = simd128_ldu(rgba0 + 16);
+					const simd128_t r1a = simd128_ldu(rgba1);
+					const simd128_t r1b = simd128_ldu(rgba1 + 16);
 
-					const simd128_t abgr0m = simd_and(abgr0, umask);
-					const simd128_t abgr1m = simd_and(abgr1, umask);
-					const simd128_t abgr2m = simd_and(abgr2, umask);
-					const simd128_t abgr3m = simd_and(abgr3, umask);
-					const simd128_t abgr0x = simd_xor(abgr0m, wflip);
-					const simd128_t abgr1x = simd_xor(abgr1m, wflip);
-					const simd128_t abgr2x = simd_xor(abgr2m, wflip);
-					const simd128_t abgr3x = simd_xor(abgr3m, wflip);
-					const simd128_t abgr0f = simd_i32_itof(abgr0x);
-					const simd128_t abgr1f = simd_i32_itof(abgr1x);
-					const simd128_t abgr2f = simd_i32_itof(abgr2x);
-					const simd128_t abgr3f = simd_i32_itof(abgr3x);
-					const simd128_t abgr0c = simd_f32_add(abgr0f, wadd);
-					const simd128_t abgr1c = simd_f32_add(abgr1f, wadd);
-					const simd128_t abgr2c = simd_f32_add(abgr2f, wadd);
-					const simd128_t abgr3c = simd_f32_add(abgr3f, wadd);
-					const simd128_t abgr0n = simd_f32_mul(abgr0c, unpack);
-					const simd128_t abgr1n = simd_f32_mul(abgr1c, unpack);
-					const simd128_t abgr2n = simd_f32_mul(abgr2c, unpack);
-					const simd128_t abgr3n = simd_f32_mul(abgr3c, unpack);
+					const simd128_t rba = simd128_i16_add(simd_and(r0a, mask), simd_and(r1a, mask) );
+					const simd128_t rbb = simd128_i16_add(simd_and(r0b, mask), simd_and(r1b, mask) );
+					const simd128_t gaa = simd128_i16_add(simd128_x16_srl(r0a, 8), simd128_x16_srl(r1a, 8) );
+					const simd128_t gab = simd128_i16_add(simd128_x16_srl(r0b, 8), simd128_x16_srl(r1b, 8) );
 
-					const simd128_t sum0   = simd_f32_add(abgr0n, abgr1n);
-					const simd128_t sum1   = simd_f32_add(abgr2n, abgr3n);
-					const simd128_t sum2   = simd_f32_add(sum0, sum1);
-					const simd128_t avg    = simd_f32_mul(sum2, quater);
+					const simd128_t rbEven = simd128_x32_shuf_xzAC(rba, rbb);
+					const simd128_t rbOdd  = simd128_x32_shuf_ywBD(rba, rbb);
+					const simd128_t rbSum  = simd128_i16_add(simd128_i16_add(rbEven, rbOdd), bias);
+					const simd128_t rbAvg  = simd128_x16_srl(rbSum, 2);
 
-					const simd128_t avg0   = simd_f32_mul(avg, scale);
-					const simd128_t avg1   = simd_f32_add(avg0, half);
-					const simd128_t bytes  = simd_f32_min(avg1, scale);
-					const simd128_t avg2   = simd_f32_mul(bytes, pack);
-					const simd128_t ftoi0  = simd_f32_ftoi_trunc(avg2);
-					const simd128_t ftoi1  = simd_and(ftoi0, pmask);
-					const simd128_t zwxy   = simd128_x32_swiz_zwxy(ftoi1);
-					const simd128_t tmp0   = simd_or(ftoi1, zwxy);
-					const simd128_t yyyy   = simd128_x32_swiz_yyyy(tmp0);
-					const simd128_t tmp1   = simd_i32_add(yyyy, yyyy);
-					const simd128_t result = simd_or(tmp0, tmp1);
+					const simd128_t gaEven = simd128_x32_shuf_xzAC(gaa, gab);
+					const simd128_t gaOdd  = simd128_x32_shuf_ywBD(gaa, gab);
+					const simd128_t gaSum  = simd128_i16_add(simd128_i16_add(gaEven, gaOdd), bias);
+					const simd128_t gaAvg  = simd128_x16_sll(simd128_x16_srl(gaSum, 2), 8);
 
-					simd_x32_st1(dst, result);
+					simd_stu(dst, simd_or(rbAvg, gaAvg) );
+				}
+
+				for (; xx < dstWidth; ++xx, rgba0 += 8, rgba1 += 8, dst += 4)
+				{
+					const uint8_t r = uint8_t( (rgba0[0] + rgba0[xoff + 0] + rgba1[0] + rgba1[xoff + 0] + 2) >> 2);
+					const uint8_t g = uint8_t( (rgba0[1] + rgba0[xoff + 1] + rgba1[1] + rgba1[xoff + 1] + 2) >> 2);
+					const uint8_t b = uint8_t( (rgba0[2] + rgba0[xoff + 2] + rgba1[2] + rgba1[xoff + 2] + 2) >> 2);
+					const uint8_t a = uint8_t( (rgba0[3] + rgba0[xoff + 3] + rgba1[3] + rgba1[xoff + 3] + 2) >> 2);
+					dst[0] = r;
+					dst[1] = g;
+					dst[2] = b;
+					dst[3] = a;
 				}
 			}
 		}
