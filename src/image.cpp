@@ -513,9 +513,11 @@ namespace bimg
 	{
 		const uint32_t dstWidth  = bx::max<uint32_t>(1, _width/2);
 		const uint32_t dstHeight = bx::max<uint32_t>(1, _height/2);
+		const uint32_t dstDepth  = _depth/2;
 
 		if (1 == _width
-		&&  1 == _height)
+		&&  1 == _height
+		&&  0 == dstDepth)
 		{
 			return;
 		}
@@ -525,7 +527,53 @@ namespace bimg
 
 		const uint8_t* src = (const uint8_t*)_src;
 
-		for (uint32_t zz = 0; zz < _depth; ++zz)
+		if (0 != dstDepth)
+		{
+			const uint64_t zoff = uint64_t(_srcPitch)*_height;
+			const uint64_t offsets[] =
+			{
+				0,    xoff,        yoff,        yoff + xoff,
+				zoff, zoff + xoff, zoff + yoff, zoff + yoff + xoff,
+			};
+
+			for (uint32_t zz = 0; zz < dstDepth; ++zz)
+			{
+				for (uint32_t yy = 0; yy < dstHeight; ++yy)
+				{
+					uint8_t* dst = (uint8_t*)_dst + (uint64_t(zz)*dstHeight + yy)*_dstPitch;
+					const uint8_t* rgba = src + (uint64_t(zz)*2*_height + yy*2)*_srcPitch;
+					for (uint32_t xx = 0; xx < dstWidth; ++xx, rgba += 8, dst += 4)
+					{
+						float    rgb[3][8];
+						uint32_t sum[4] = { 0, 0, 0, 0 };
+
+						for (uint32_t ii = 0; ii < BX_COUNTOF(offsets); ++ii)
+						{
+							const uint8_t* texel = rgba + offsets[ii];
+							rgb[0][ii] = toLinearUnorm8<SrgbT>(texel[0]);
+							rgb[1][ii] = toLinearUnorm8<SrgbT>(texel[1]);
+							rgb[2][ii] = toLinearUnorm8<SrgbT>(texel[2]);
+							sum[0]    += texel[0];
+							sum[1]    += texel[1];
+							sum[2]    += texel[2];
+							sum[3]    += texel[3];
+						}
+
+						for (uint32_t cc = 0; cc < 3; ++cc)
+						{
+							const float* value = rgb[cc];
+							const float  sum0  = (value[0] + value[1]) + (value[2] + value[3]);
+							const float  sum1  = (value[4] + value[5]) + (value[6] + value[7]);
+
+							dst[cc] = SrgbT ? toGammaUnorm8<true>( (sum0 + sum1)*0.125f) : uint8_t( (sum[cc] + 4)/8);
+						}
+
+						dst[3] = uint8_t( (sum[3] + 4)/8);
+					}
+				}
+			}
+		}
+		else
 		{
 			for (uint32_t yy = 0, ystep = _srcPitch*2; yy < dstHeight; ++yy, src += ystep)
 			{
@@ -622,9 +670,11 @@ namespace bimg
 	{
 		const uint32_t dstWidth  = bx::max<uint32_t>(1, _width/2);
 		const uint32_t dstHeight = bx::max<uint32_t>(1, _height/2);
+		const uint32_t dstDepth  = _depth/2;
 
 		if (1 == _width
-		&&  1 == _height)
+		&&  1 == _height
+		&&  0 == dstDepth)
 		{
 			return;
 		}
@@ -639,7 +689,55 @@ namespace bimg
 		using namespace bx;
 		const simd128_t quarter = simd128_splat(0.25f);
 
-		for (uint32_t zz = 0; zz < _depth; ++zz)
+		if (0 != dstDepth)
+		{
+			const uint64_t zoff   = uint64_t(_srcPitch)*_height;
+			const simd128_t eighth = simd128_splat(0.125f);
+
+			for (uint32_t zz = 0; zz < dstDepth; ++zz)
+			{
+				for (uint32_t yy = 0; yy < dstHeight; ++yy)
+				{
+					uint8_t* dst = (uint8_t*)_dst + (uint64_t(zz)*dstHeight + yy)*_dstPitch;
+					const uint8_t* rgba0 = src + (uint64_t(zz)*2*_height + yy*2)*_srcPitch;
+					const uint8_t* rgba1 = rgba0 + yoff;
+					const uint8_t* rgba2 = rgba0 + zoff;
+					const uint8_t* rgba3 = rgba2 + yoff;
+
+					for (uint32_t xx = 0; xx < dstWidth; ++xx, rgba0 += 8, rgba1 += 8, rgba2 += 8, rgba3 += 8, dst += 4)
+					{
+						const simd128_t rgb0 = simd128_ld(toLinear[rgba0[0] ], toLinear[rgba0[1] ], toLinear[rgba0[2] ], 0.0f);
+						const simd128_t rgb1 = simd128_ld(toLinear[rgba0[xoff + 0] ], toLinear[rgba0[xoff + 1] ], toLinear[rgba0[xoff + 2] ], 0.0f);
+						const simd128_t rgb2 = simd128_ld(toLinear[rgba1[0] ], toLinear[rgba1[1] ], toLinear[rgba1[2] ], 0.0f);
+						const simd128_t rgb3 = simd128_ld(toLinear[rgba1[xoff + 0] ], toLinear[rgba1[xoff + 1] ], toLinear[rgba1[xoff + 2] ], 0.0f);
+						const simd128_t rgb4 = simd128_ld(toLinear[rgba2[0] ], toLinear[rgba2[1] ], toLinear[rgba2[2] ], 0.0f);
+						const simd128_t rgb5 = simd128_ld(toLinear[rgba2[xoff + 0] ], toLinear[rgba2[xoff + 1] ], toLinear[rgba2[xoff + 2] ], 0.0f);
+						const simd128_t rgb6 = simd128_ld(toLinear[rgba3[0] ], toLinear[rgba3[1] ], toLinear[rgba3[2] ], 0.0f);
+						const simd128_t rgb7 = simd128_ld(toLinear[rgba3[xoff + 0] ], toLinear[rgba3[xoff + 1] ], toLinear[rgba3[xoff + 2] ], 0.0f);
+						const simd128_t sum0 = simd_f32_add(rgb0, rgb1);
+						const simd128_t sum1 = simd_f32_add(rgb2, rgb3);
+						const simd128_t sum2 = simd_f32_add(rgb4, rgb5);
+						const simd128_t sum3 = simd_f32_add(rgb6, rgb7);
+						const simd128_t sum4 = simd_f32_add(sum0, sum1);
+						const simd128_t sum5 = simd_f32_add(sum2, sum3);
+						const simd128_t sum6 = simd_f32_add(sum4, sum5);
+						const simd128_t avg  = simd_f32_mul(sum6, eighth);
+
+						BX_ALIGN_DECL_16(float linear[4]);
+						simd_st(linear, avg);
+
+						const uint32_t alpha0 = rgba0[3] + rgba0[xoff + 3] + rgba1[3] + rgba1[xoff + 3];
+						const uint32_t alpha1 = rgba2[3] + rgba2[xoff + 3] + rgba3[3] + rgba3[xoff + 3];
+
+						dst[0] = linearToSrgb(linear[0]);
+						dst[1] = linearToSrgb(linear[1]);
+						dst[2] = linearToSrgb(linear[2]);
+						dst[3] = uint8_t( (alpha0 + alpha1 + 4)/8);
+					}
+				}
+			}
+		}
+		else
 		{
 			for (uint32_t yy = 0, ystep = _srcPitch*2; yy < dstHeight; ++yy, src += ystep)
 			{
@@ -674,9 +772,11 @@ namespace bimg
 	{
 		const uint32_t dstWidth  = bx::max<uint32_t>(1, _width/2);
 		const uint32_t dstHeight = bx::max<uint32_t>(1, _height/2);
+		const uint32_t dstDepth  = _depth/2;
 
 		if (1 == _width
-		&&  1 == _height)
+		&&  1 == _height
+		&&  0 == dstDepth)
 		{
 			return;
 		}
@@ -690,7 +790,94 @@ namespace bimg
 		const simd128_t mask = simd128_splat(uint32_t(0x00ff00ffu) );
 		const simd128_t bias = simd128_splat(uint32_t(0x00020002u) );
 
-		for (uint32_t zz = 0; zz < _depth; ++zz)
+		if (0 != dstDepth)
+		{
+			const uint64_t zoff     = uint64_t(_srcPitch)*_height;
+			const simd128_t biasVol = simd128_splat(uint32_t(0x00040004u) );
+
+			for (uint32_t zz = 0; zz < dstDepth; ++zz)
+			{
+				for (uint32_t yy = 0; yy < dstHeight; ++yy)
+				{
+					uint8_t* dst = (uint8_t*)_dst + (uint64_t(zz)*dstHeight + yy)*_dstPitch;
+					const uint8_t* rgba0 = src + (uint64_t(zz)*2*_height + yy*2)*_srcPitch;
+					const uint8_t* rgba1 = rgba0 + yoff;
+					const uint8_t* rgba2 = rgba0 + zoff;
+					const uint8_t* rgba3 = rgba2 + yoff;
+
+					uint32_t xx = 0;
+					for (; xx + 4 <= dstWidth; xx += 4, rgba0 += 32, rgba1 += 32, rgba2 += 32, rgba3 += 32, dst += 16)
+					{
+						const simd128_t row0a  = simd128_ldu(rgba0);
+						const simd128_t row0b  = simd128_ldu(rgba0 + 16);
+						const simd128_t row1a  = simd128_ldu(rgba1);
+						const simd128_t row1b  = simd128_ldu(rgba1 + 16);
+						const simd128_t row2a  = simd128_ldu(rgba2);
+						const simd128_t row2b  = simd128_ldu(rgba2 + 16);
+						const simd128_t row3a  = simd128_ldu(rgba3);
+						const simd128_t row3b  = simd128_ldu(rgba3 + 16);
+
+						const simd128_t rb0a   = simd_and(row0a, mask);
+						const simd128_t rb0b   = simd_and(row0b, mask);
+						const simd128_t rb1a   = simd_and(row1a, mask);
+						const simd128_t rb1b   = simd_and(row1b, mask);
+						const simd128_t rb2a   = simd_and(row2a, mask);
+						const simd128_t rb2b   = simd_and(row2b, mask);
+						const simd128_t rb3a   = simd_and(row3a, mask);
+						const simd128_t rb3b   = simd_and(row3b, mask);
+						const simd128_t ga0a   = simd128_x16_srl(row0a, 8);
+						const simd128_t ga0b   = simd128_x16_srl(row0b, 8);
+						const simd128_t ga1a   = simd128_x16_srl(row1a, 8);
+						const simd128_t ga1b   = simd128_x16_srl(row1b, 8);
+						const simd128_t ga2a   = simd128_x16_srl(row2a, 8);
+						const simd128_t ga2b   = simd128_x16_srl(row2b, 8);
+						const simd128_t ga3a   = simd128_x16_srl(row3a, 8);
+						const simd128_t ga3b   = simd128_x16_srl(row3b, 8);
+
+						const simd128_t rb01a  = simd128_i16_add(rb0a, rb1a);
+						const simd128_t rb01b  = simd128_i16_add(rb0b, rb1b);
+						const simd128_t rb23a  = simd128_i16_add(rb2a, rb3a);
+						const simd128_t rb23b  = simd128_i16_add(rb2b, rb3b);
+						const simd128_t ga01a  = simd128_i16_add(ga0a, ga1a);
+						const simd128_t ga01b  = simd128_i16_add(ga0b, ga1b);
+						const simd128_t ga23a  = simd128_i16_add(ga2a, ga3a);
+						const simd128_t ga23b  = simd128_i16_add(ga2b, ga3b);
+
+						const simd128_t rba    = simd128_i16_add(rb01a, rb23a);
+						const simd128_t rbb    = simd128_i16_add(rb01b, rb23b);
+						const simd128_t gaa    = simd128_i16_add(ga01a, ga23a);
+						const simd128_t gab    = simd128_i16_add(ga01b, ga23b);
+
+						const simd128_t rbEven = simd128_x32_shuf_xzAC(rba, rbb);
+						const simd128_t rbOdd  = simd128_x32_shuf_ywBD(rba, rbb);
+						const simd128_t gaEven = simd128_x32_shuf_xzAC(gaa, gab);
+						const simd128_t gaOdd  = simd128_x32_shuf_ywBD(gaa, gab);
+
+						const simd128_t rbSum0 = simd128_i16_add(rbEven, rbOdd);
+						const simd128_t gaSum0 = simd128_i16_add(gaEven, gaOdd);
+						const simd128_t rbSum1 = simd128_i16_add(rbSum0, biasVol);
+						const simd128_t gaSum1 = simd128_i16_add(gaSum0, biasVol);
+						const simd128_t rbAvg  = simd128_x16_srl(rbSum1, 3);
+						const simd128_t gaAvg0 = simd128_x16_srl(gaSum1, 3);
+						const simd128_t gaAvg1 = simd128_x16_sll(gaAvg0, 8);
+						const simd128_t result = simd_or(rbAvg, gaAvg1);
+
+						simd_stu(dst, result);
+					}
+
+					for (; xx < dstWidth; ++xx, rgba0 += 8, rgba1 += 8, rgba2 += 8, rgba3 += 8, dst += 4)
+					{
+						for (uint32_t cc = 0; cc < 4; ++cc)
+						{
+							const uint32_t sum0 = rgba0[cc] + rgba0[xoff + cc] + rgba1[cc] + rgba1[xoff + cc];
+							const uint32_t sum1 = rgba2[cc] + rgba2[xoff + cc] + rgba3[cc] + rgba3[xoff + cc];
+							dst[cc] = uint8_t( (sum0 + sum1 + 4) >> 3);
+						}
+					}
+				}
+			}
+		}
+		else
 		{
 			for (uint32_t yy = 0, ystep = _srcPitch*2; yy < dstHeight; ++yy, src += ystep)
 			{
