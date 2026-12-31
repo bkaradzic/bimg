@@ -10,6 +10,43 @@
 
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wunused-function")
 
+namespace bimg
+{
+	static BX_THREAD_LOCAL bx::AllocatorI* s_decodeAllocator = NULL;
+
+	struct DecodeAllocatorScope
+	{
+		DecodeAllocatorScope(bx::AllocatorI* _allocator)
+			: m_prev(s_decodeAllocator)
+		{
+			s_decodeAllocator = _allocator;
+		}
+
+		~DecodeAllocatorScope()
+		{
+			s_decodeAllocator = m_prev;
+		}
+
+		bx::AllocatorI* m_prev;
+	};
+
+	static void* decodeRealloc(void* _ptr, size_t _size)
+	{
+		BX_ASSERT(NULL != s_decodeAllocator, "Decoder allocates outside of DecodeAllocatorScope.");
+		return bx::realloc(s_decodeAllocator, _ptr, bx::max<size_t>(_size, 1) );
+	}
+
+	static void decodeFree(void* _ptr)
+	{
+		if (NULL != _ptr)
+		{
+			BX_ASSERT(NULL != s_decodeAllocator, "Decoder frees outside of DecodeAllocatorScope.");
+			bx::free(s_decodeAllocator, _ptr);
+		}
+	}
+
+} // namespace bimg
+
 #if BIMG_CONFIG_PARSE_EXR
 BX_PRAGMA_DIAGNOSTIC_PUSH()
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wtype-limits")
@@ -48,17 +85,17 @@ BX_PRAGMA_DIAGNOSTIC_POP();
 
 void* lodepng_malloc(size_t _size)
 {
-	return ::malloc(_size);
+	return bimg::decodeRealloc(NULL, _size);
 }
 
 void* lodepng_realloc(void* _ptr, size_t _size)
 {
-	return ::realloc(_ptr, _size);
+	return bimg::decodeRealloc(_ptr, _size);
 }
 
 void lodepng_free(void* _ptr)
 {
-	::free(_ptr);
+	bimg::decodeFree(_ptr);
 }
 
 #if BIMG_CONFIG_PARSE_HEIF
@@ -106,9 +143,9 @@ BX_PRAGMA_DIAGNOSTIC_IGNORED_GCC("-Wmisleading-indentation");
 BX_PRAGMA_DIAGNOSTIC_IGNORED_GCC("-Wshift-negative-value");
 BX_PRAGMA_DIAGNOSTIC_IGNORED_GCC("-Wimplicit-fallthrough");
 BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4505); // unreferenced function with internal linkage has been removed
-#define STBI_MALLOC(_size)        ::malloc(_size)
-#define STBI_REALLOC(_ptr, _size) ::realloc(_ptr, _size)
-#define STBI_FREE(_ptr)           ::free(_ptr)
+#define STBI_MALLOC(_size)        bimg::decodeRealloc(NULL, _size)
+#define STBI_REALLOC(_ptr, _size) bimg::decodeRealloc(_ptr, _size)
+#define STBI_FREE(_ptr)           bimg::decodeFree(_ptr)
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_NO_PNG // supported via LODEPNG
@@ -810,6 +847,7 @@ namespace bimg
 	static ImageContainer* imageParseLodePng(bx::AllocatorI* _allocator, const void* _data, uint32_t _size, bx::Error* _err)
 	{
 		BX_ERROR_SCOPE(_err);
+		DecodeAllocatorScope allocatorScope(_allocator);
 
 		static uint8_t pngMagic[] = { 0x89, 0x50, 0x4E, 0x47, 0x0d, 0x0a };
 
@@ -2351,6 +2389,7 @@ namespace bimg
 	static ImageContainer* imageParseStbImage(bx::AllocatorI* _allocator, const void* _data, uint32_t _size, bx::Error* _err)
 	{
 		BX_ERROR_SCOPE(_err);
+		DecodeAllocatorScope allocatorScope(_allocator);
 
 #if BIMG_CONFIG_USE_STB_IMAGE
 		const int isHdr = stbi_is_hdr_from_memory( (const uint8_t*)_data, (int)_size);
@@ -3127,7 +3166,7 @@ namespace bimg
 
 	static bool imageParseInfoLodePng(bx::AllocatorI* _allocator, ImageContainer& _imageContainer, const void* _data, uint32_t _size, bx::Error* _err)
 	{
-		BX_UNUSED(_allocator);
+		DecodeAllocatorScope allocatorScope(_allocator);
 
 		static uint8_t pngMagic[] = { 0x89, 0x50, 0x4E, 0x47, 0x0d, 0x0a };
 
@@ -3535,7 +3574,7 @@ namespace bimg
 
 	static bool imageParseInfoStbImage(bx::AllocatorI* _allocator, ImageContainer& _imageContainer, const void* _data, uint32_t _size, bx::Error* _err)
 	{
-		BX_UNUSED(_allocator);
+		DecodeAllocatorScope allocatorScope(_allocator);
 
 #if BIMG_CONFIG_USE_STB_IMAGE
 		int width  = 0;
@@ -3571,7 +3610,7 @@ namespace bimg
 
 	static bool imageParseInfoJpeg(bx::AllocatorI* _allocator, ImageContainer& _imageContainer, const void* _data, uint32_t _size, bx::Error* _err)
 	{
-		BX_UNUSED(_allocator);
+		DecodeAllocatorScope allocatorScope(_allocator);
 
 		if (_size < 2
 		||  0xff != ( (const uint8_t*)_data)[0]
