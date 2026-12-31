@@ -19,6 +19,8 @@ BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4100) // warning C4100: 'alloc_context': unref
 BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4702) // warning C4702: unreachable code
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wunused-parameter") // warning: unused parameter ‘alloc_context’ [-Wunused-parameter]
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wundef") // warning: "__ARM_NEON_FP" is not defined, evaluates to 0 [-Wundef]
+#define STBIR_MALLOC(_size, _userData) bx::alloc( (bx::AllocatorI*)(_userData), _size)
+#define STBIR_FREE(_ptr, _userData)    bx::free( (bx::AllocatorI*)(_userData), _ptr)
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include <stb/stb_image_resize2.h>
 BX_PRAGMA_DIAGNOSTIC_POP();
@@ -615,6 +617,8 @@ namespace bimg
 
 	bool imageResizeRgba32fLinear(ImageContainer* _dst, const ImageContainer* _src)
 	{
+		BX_ASSERT(NULL != _dst->m_allocator, "Destination image must have allocator.");
+
 		const uint16_t numSides = _src->m_numLayers * (_src->m_cubeMap ? 6 : 1);
 
 		for (uint16_t side = 0; side < numSides; ++side)
@@ -636,15 +640,18 @@ namespace bimg
 				const uint32_t srcDataStep = uint32_t(bx::floor(zz * srcMip.m_depth / float(depth) ) );
 				const uint8_t* srcData = &srcMip.m_data[srcDataStep*srcSlice];
 
-				void* result = stbir_resize(
-					  (const float*)srcData, _src->m_width, _src->m_height, srcPitch
+				STBIR_RESIZE resize;
+				stbir_resize_init(
+					  &resize
+					, (const float*)srcData, _src->m_width, _src->m_height, srcPitch
 					, (      float*)dstData, _dst->m_width, _dst->m_height, dstPitch
 					, STBIR_RGBA_PM, STBIR_TYPE_FLOAT
-					, STBIR_EDGE_CLAMP
-					, STBIR_FILTER_BOX
 					);
+				stbir_set_edgemodes(&resize, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
+				stbir_set_filters(&resize, STBIR_FILTER_BOX, STBIR_FILTER_BOX);
+				stbir_set_user_data(&resize, _dst->m_allocator);
 
-				if (NULL == result)
+				if (0 == stbir_resize_extended(&resize) )
 				{
 					return false;
 				}
